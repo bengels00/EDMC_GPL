@@ -4,12 +4,13 @@ The "German Pilot Lounge" Plugin
 """
 import l10n
 import functools
+import logging
 from config import config
 import myNotebook as nb
 import json
 import requests
 
-_ = functools.partial(l10n.Translations.translate, context=__file__)
+_ = functools.partial(l10n.translations.translate, context=__file__)
 
 try:
     import tkinter as tk
@@ -32,6 +33,8 @@ this.eddnfactions = "https://www.edsm.net/api-system-v1/factions?systemName="
 this.lastTime = 0
 this.lastCheckTime = 0
 this.dataLoaded = False
+
+logger = logging.getLogger(__name__)
 
 APP_VERSION = "24.05.23_b0018"
 
@@ -56,6 +59,10 @@ DEFAULT_REPALL = 0
 NAME_PIL = "Pilots' Federation Local Branch"
 NAME_GPL_SHORT = "GPL"
 NAME_REPUTATION = "Reputation"
+
+
+def _string_from_number(value, decimals):
+    return Locale.string_from_number(value, decimals)
 
 CFG_GPL_SHOW = "gpl_showgpl"
 CFG_GPL_COL = "gpl_showcol"
@@ -243,15 +250,31 @@ class Gpl(object):
         #         this.dataLoaded = False
 
     def requestUpdates(self, edsmsystem):
+        if this.lastCheckTime and time.time() - this.lastCheckTime < 60:
+            return
+
         this.lastTime = time.time()
-        responseF = requests.get(this.eddnfactions + edsmsystem)
-        self.resFactions = responseF.json()
+        try:
+            responseF = requests.get(this.eddnfactions + edsmsystem, timeout=10)
+            responseF.raise_for_status()
+            self.resFactions = responseF.json()
+        except (requests.RequestException, ValueError) as exc:
+            this.lastCheckTime = time.time()
+            this.dataLoaded = False
+            self.resFactions = {"factions": []}
+            logger.warning("EDSM faction lookup failed for %s: %s", edsmsystem, exc)
+            return
+
+        this.lastCheckTime = 0
         this.dataLoaded = True
 
     def getFactionPlayer(self,faction):
         if this.dataLoaded == False:
             return 0
-        return [obj for obj in list(self.resFactions["factions"]) if obj["name"] == str(faction)][0]["isPlayer"]
+        matches = [obj for obj in list(self.resFactions["factions"]) if obj["name"] == str(faction)]
+        if not matches:
+            return 0
+        return matches[0]["isPlayer"]
 
     def getFactionNative(self,faction, system):
         if this.dataLoaded == False:
@@ -316,7 +339,7 @@ class Gpl(object):
 
                     self.widget_State[x-xd].after(0, self.widget_State[x-xd].config, {"text": self.systemfactionstate[x]})
 
-                    msg = "{}".format(Locale.stringFromNumber(self.systemfactioninflu[x], 3))
+                    msg = "{}".format(_string_from_number(self.systemfactioninflu[x], 3))
                     self.widget_Desc[x-xd].grid(row=x-xd+1, column=3, sticky=tk.E)
                     if self.showcol == 1:
                         red = COLOR_I_RED[int(100 - self.systemfactioninflu[x])]
@@ -344,7 +367,7 @@ class Gpl(object):
                     self.widget_Perc[x-xd].grid(row=x-xd+1, column=4, sticky=tk.W)
 
                     if repall == 1 and self.showrep == 1 and not ((self.systemfactionmode[x] == NAME_REPUTATION and showrep == 1) or (self.systemfactionmode[x] == NAME_GPL_SHORT and showgpl == 1)):
-                        msg = "{}".format(Locale.stringFromNumber(self.systemfactionreputation[x], 3))
+                        msg = "{}".format(_string_from_number(self.systemfactionreputation[x], 3))
                         self.widget_Rep[x-xd].grid(row=x-xd+1, column=6, sticky=tk.E)
                         red = COLOR_R_RED[int(100 - self.systemfactionreputation[x])]
                         green = COLOR_R_GREEN[int(100 - self.systemfactionreputation[x])]
@@ -446,19 +469,19 @@ def plugin_prefs(parent, cmdr, is_beta):
 
     frame = nb.Frame(parent)
     nb.Label(frame, text="GPL-EDMC Version: {INSTALLED}\n".format(INSTALLED=APP_VERSION)).grid(padx=10, sticky=tk.W)
-    this.factionbutton = nb.Checkbutton(frame, text=_("Show other System Factions").encode('iso-8859-1'), variable=this.oth_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
+    this.factionbutton = nb.Checkbutton(frame, text=_("Show other System Factions"), variable=this.oth_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
     this.factionbutton.grid(padx=10, pady = 3, sticky=tk.W)
-    this.pilotbutton = nb.Checkbutton(frame, text=_("Show 'Pilots' Federation Local Branch'-Faction in Factionlist").encode('iso-8859-1'), variable=this.pil_show, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
+    this.pilotbutton = nb.Checkbutton(frame, text=_("Show 'Pilots' Federation Local Branch'-Faction in Factionlist"), variable=this.pil_show, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
     this.pilotbutton.grid(padx=25, pady = 1, sticky=tk.W)
-    this.extragplbutton = nb.Checkbutton(frame, text=_("Show Extra influence for Own-Faction").encode('iso-8859-1'), variable=this.gpl_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
+    this.extragplbutton = nb.Checkbutton(frame, text=_("Show Extra influence for Own-Faction"), variable=this.gpl_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
     this.extragplbutton.grid(padx=10, pady = 3, sticky=tk.W)
-    this.integratebutton = nb.Checkbutton(frame, text=_("Integrate notice in Factionlist").encode('iso-8859-1'), variable=this.gpl_int, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
+    this.integratebutton = nb.Checkbutton(frame, text=_("Integrate notice in Factionlist"), variable=this.gpl_int, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
     this.integratebutton.grid(padx=25, pady = 1, sticky=tk.W)
-    this.reputationbutton = nb.Checkbutton(frame, text=_("Show own reputation").encode('iso-8859-1'), variable=this.rep_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
+    this.reputationbutton = nb.Checkbutton(frame, text=_("Show own reputation"), variable=this.rep_show, onvalue = 1, offvalue = 0, command=prefs_faction_changed)
     this.reputationbutton.grid(padx=10, pady = 3, sticky=tk.W)
-    this.reforallbutton = nb.Checkbutton(frame, text=_("Show reputation for all factions").encode('iso-8859-1'), variable=this.rep_all, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
+    this.reforallbutton = nb.Checkbutton(frame, text=_("Show reputation for all factions"), variable=this.rep_all, onvalue = 1, offvalue = 0, command=prefs_normal_changed)
     this.reforallbutton.grid(padx=25, pady = 1, sticky=tk.W)
-    this.colorizebutton = nb.Checkbutton(frame, text=_("Show colorized percentage values").encode('iso-8859-1'), variable=this.col_show, onvalue = 1, offvalue = 0)
+    this.colorizebutton = nb.Checkbutton(frame, text=_("Show colorized percentage values"), variable=this.col_show, onvalue = 1, offvalue = 0)
     this.colorizebutton.grid(padx=10, pady = 3, sticky=tk.W)
     prefs_normal_changed()
     prefs_faction_changed()
@@ -658,8 +681,8 @@ def journal_entry(cmdr, is_beta, system, station, entry, state):
                     msgrepu = faction["MyReputation"]
                     if "SquadronFaction" in faction:
                         msginflu = faction["Influence"] * 100
-                        this.gpl.data_systemfaction(i,_("Faction Influence:").encode('iso-8859-1'),msginflu,"",NAME_GPL_SHORT,msgrepu,entry["StarSystem"],gov,secure)
-                        this.gpl.data_systemfaction(i,_("Faction Reputation:").encode('iso-8859-1'),msgrepu,"",NAME_REPUTATION,msgrepu,entry["StarSystem"],gov,secure)
+                        this.gpl.data_systemfaction(i,_("Faction Influence:"),msginflu,"",NAME_GPL_SHORT,msgrepu,entry["StarSystem"],gov,secure)
+                        this.gpl.data_systemfaction(i,_("Faction Reputation:"),msgrepu,"",NAME_REPUTATION,msgrepu,entry["StarSystem"],gov,secure)
 
                     mode = "None"
                     if sysfac != None:
@@ -673,7 +696,7 @@ def journal_entry(cmdr, is_beta, system, station, entry, state):
                     if faction["FactionState"] == "None":
                         this.gpl.data_systemfaction(i,faction["Name"],faction["Influence"] * 100,"",mode,msgrepu,entry["StarSystem"],gov,secure)
                     else:
-                        factionstatelng = _(faction["FactionState"]).encode('iso-8859-1')
+                        factionstatelng = _(faction["FactionState"])
                         this.gpl.data_systemfaction(i,faction["Name"],faction["Influence"] * 100,factionstatelng,mode,msgrepu,entry["StarSystem"],gov,secure)
 
                 if sysfacadd == False:
